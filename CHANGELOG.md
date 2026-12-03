@@ -6,6 +6,9 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Fixed
 
+- **Codex replay keeps prompts, answers, and tool results across transcript formats.** Per-response usage is counted once, newer live totals survive a lagging transcript, wrapper events do not inflate tool counts, and completion-only events no longer imply measured latency.
+- **Replay content survives VS Code persistence.** Transcript pointers and event metadata are retained; full content is loaded on demand in both the extension and standalone dashboard, while local source paths stay out of session summaries.
+
 - **Antigravity transcript content is preserved.** Recorded assistant messages, unpaired tool output, errors, and source-truncation markers survive ingestion; unavailable execution timing stays unknown. Existing transcripts are re-read on upgrade.
 
 ## [1.3.1] (2026-11-29)

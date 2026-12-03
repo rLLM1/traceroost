@@ -19,6 +19,21 @@ function makeCard(id: string, startTime: string, overrides: Partial<SessionSumma
 }
 
 suite('mergeSessions', () => {
+  test('the extension loads short and blob-backed replay content on demand', async () => {
+    const card = makeCard('replay', '2024-01-01T00:00:00Z', { timeline: [
+      { type: 'message', role: 'assistant', spanId: 'answer', label: 'Answer', responseText: 'Short answer', durationMs: 0, isError: false, timestamp: '' },
+      { type: 'tool', spanId: 'tool', label: 'read', toolInput: 'file.txt', durationMs: 0, isError: false, timestamp: '' },
+    ] })
+    const reader = { loadSessionTimeline: () => card.timeline, loadReplaySource: () => undefined,
+      loadBlob: async (id: string, field: string) => id === 'tool' && field === 'full-result' ? 'large output\n'.repeat(1000) : null } as unknown as DatabaseReader
+    const repo = new SessionRepository(reader, {} as DatabaseWriter, {} as SessionStore)
+    const timeline = await repo.loadSessionReplay('replay')
+    assert.strictEqual(timeline[0].responseText, 'Short answer')
+    assert.strictEqual(timeline[1].toolInput, 'file.txt')
+    assert.strictEqual(timeline[1].fullResult, 'large output\n'.repeat(1000))
+    assert.strictEqual(card.timeline[1].fullResult, undefined, 'loading does not mutate summary entries')
+  })
+
   test('a stored card with more calls beats a partial live card of the same session', () => {
     const db = [makeCard('s1', '2024-01-01T00:00:00.000Z', { totalLlmCalls: 40, totalToolCalls: 30, model: 'db-model' })]
     const live = [makeCard('s1', '2024-01-01T00:00:00.000Z', { totalLlmCalls: 3, totalToolCalls: 2, model: 'live-model' })]

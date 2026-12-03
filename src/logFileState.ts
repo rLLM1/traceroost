@@ -46,8 +46,9 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  *    unchanged, so rows are rewritten in place (an OTEL row keeps its rank and takes the split
  *    from the re-read transcript, see DatabaseWriter._backfillFrom).
  * 10: Antigravity transcripts are re-read to recover recorded outputs and errors.
+ * 11: Codex transcripts are re-read to populate lazy replay pointers and per-response usage.
  */
-export const LOG_FILE_STATE_VERSION = 10
+export const LOG_FILE_STATE_VERSION = 11
 
 /** A Copilot CLI session log: `<session-state>/<session id>/events.jsonl`. */
 const COPILOT_CLI_EVENTS = /[\\/]session-state[\\/][^\\/]+[\\/]events\.jsonl$/
@@ -115,6 +116,7 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
       forget(filePath => isClaudeTranscriptPath(filePath, roots))
     }
     if (version < 10) forget(filePath => /[/\\]antigravity-cli[/\\]/.test(filePath))
+    if (version < 11) forget(filePath => CODEX_ROLLOUT.test(filePath))
   }
   lr.importFileState(files)
   return forgotten

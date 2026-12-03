@@ -5,6 +5,7 @@ import * as path from 'path'
 import { findSessionById, runTraceCli } from './traceCli'
 import { toUuid } from '../../src/traceIdentity'
 import { loadAllSessions } from './sessionLoader'
+import { LogReader } from '../../src/logReader'
 import type { SessionSummaryCard } from '../../src/summarizers/summarizerTypes'
 
 function makeCard(overrides: Partial<SessionSummaryCard> = {}): SessionSummaryCard {
@@ -92,6 +93,7 @@ suite('runTraceCli', () => {
 })
 
 suite('runTraceCli against recorded transcripts', () => {
+  const collectFiles = LogReader.prototype.collectFileMeta
   const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, DATA_DIR: process.env.DATA_DIR }
   let root: string
 
@@ -113,9 +115,15 @@ suite('runTraceCli against recorded transcripts', () => {
     transcript(path.join(projects, '-repo-a'), 'tr-split', [t0, t0 + 86_400_000])
     process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude')
     process.env.DATA_DIR = path.join(root, 'data')
+    // Exercise the real parser and CLI without scanning unrelated sessions on the test host.
+    LogReader.prototype.collectFileMeta = () => {
+      const filePath = path.join(projects, '-repo-a', 'tr-split.jsonl')
+      return [{ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'claude' }]
+    }
   })
 
   suiteTeardown(() => {
+    LogReader.prototype.collectFileMeta = collectFiles
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k]
       else process.env[k] = v

@@ -1,3 +1,4 @@
+import { parseCodexReplay } from './codexReplay'
 import { claudeUsageRows } from './claudeUsageLines'
 /**
  * Reads local session logs for Claude Code, Codex, Copilot CLI, Copilot Chat (VS Code sidebar),
@@ -1149,6 +1150,9 @@ export class LogReader {
       const card = segment.result.card
       // The rollout's own id — Codex's thread id, the conversation id its OTEL card carries too.
       card.conversationId = conversationId
+      card.codexTurnId = turn.turnId || undefined
+      card.transcriptSource = { filePath, start: turn.start, end: turn.end }
+      card.hasTranscript = true
       // The branch the rollout recorded when the session started.
       if (fileBranch) card.gitBranch = fileBranch
       if (!turn.turnId) card.derived = true
@@ -1278,6 +1282,18 @@ export class LogReader {
       totalOutput    = Math.max(0, curOutput - baseOutput)
     }
 
+    const replay = parseCodexReplay(lines.map(parseLogLine), model)
+    // Modern records identify each model response explicitly. token_count is a second copy.
+    if (lines.some(line => line.includes('"token_usage_record"'))) {
+      const usageCalls = replay.timeline.filter(e => e.type === 'llm')
+      if (usageCalls.length) {
+        totalCacheRead = usageCalls.reduce((n, e) => n + (e.cacheReadTokens ?? 0), 0)
+        totalCacheCreate = usageCalls.reduce((n, e) => n + (e.cacheCreateTokens ?? 0), 0)
+        totalInput = Math.max(0, usageCalls.reduce((n, e) => n + (e.inputTokens ?? 0), 0) - totalCacheRead - totalCacheCreate)
+        totalOutput = usageCalls.reduce((n, e) => n + (e.outputTokens ?? 0), 0)
+        turns = usageCalls.length
+      }
+    }
     const limitReadings = limits.readingsOut()
     const limitHits = limits.hitsOut()
     const planStatus = limits.statusOut()
@@ -1288,8 +1304,11 @@ export class LogReader {
         ...(limitHits.length > 0 ? { limitHits } : {}),
         ...(planStatus ? { planStatus } : {}),
         card: {
-          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: [], initiator: 'user' }, workspace),
-          sourceRank: lastTotalUsage ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL,
+          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: replay.timeline, initiator: 'user' }, workspace),
+          ...(replay.durationMs !== undefined ? { durationMs: replay.durationMs } : {}),
+          ...(replay.startTime ? { startTime: replay.startTime } : {}),
+          transcriptComplete: replay.completed,
+          sourceRank: lastTotalUsage || replay.timeline.some(e => e.type === 'llm') ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL,
         },
       },
       cumulativeUsage: lastTotalUsage,

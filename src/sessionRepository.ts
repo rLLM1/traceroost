@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { loadCodexReplay } from './codexReplay'
 import * as vscode from 'vscode'
 import { SessionStore } from './sessionStore'
 import { DatabaseReader, type DailyStatRow, type LifetimeStats, type SearchQuery, type BurnRate, type Projection, type TraceSendStats } from './database/reader'
@@ -85,7 +86,7 @@ export function mergeSessions(
   // comparator makes the whole order engine-defined, not just that card's place in it.
   const startMs = (s: SessionSummaryCard) => Date.parse(s.startTime) || 0
   return [
-    ...liveWinners,
+    ...liveWinners.map(s => ({ ...s, hasTranscript: s.hasTranscript ?? dbById.get(s.sessionId)?.hasTranscript, transcriptComplete: s.transcriptComplete ?? dbById.get(s.sessionId)?.transcriptComplete })),
     ...dbSessions.filter(s => !liveIds.has(s.sessionId)),
   ].map(s => ({ s, ms: startMs(s) }))
     .sort((a, b) => b.ms - a.ms)
@@ -173,6 +174,20 @@ export class SessionRepository {
   /** Returns full timeline entries for one session (no blob content). */
   loadSessionTimeline(sessionId: string): TimelineEntry[] {
     return this.reader.loadSessionTimeline(sessionId)
+  }
+
+  /** Load content on demand for the replay, including content kept in blob files. */
+  async loadSessionReplay(sessionId: string): Promise<TimelineEntry[]> {
+    let timeline = this.reader.loadSessionTimeline(sessionId)
+    const source = this.reader.loadReplaySource(sessionId)
+    if (source?.transcriptSource) {
+      try { timeline = loadCodexReplay({ ...source, timeline }) } catch { /* source removed: retain captured evidence */ }
+    }
+    return Promise.all(timeline.map(async entry => ({ ...entry,
+      responseText: entry.responseText ?? (await this.reader.loadBlob(entry.spanId, 'response')) ?? undefined,
+      toolInput: entry.toolInput ?? (await this.reader.loadBlob(entry.spanId, 'tool-input')) ?? undefined,
+      fullResult: entry.fullResult ?? (await this.reader.loadBlob(entry.spanId, 'full-result')) ?? undefined,
+    })))
   }
 
   /** Reads one blob file. Returns null if not found. */

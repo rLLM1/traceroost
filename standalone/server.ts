@@ -1,3 +1,4 @@
+import { loadCodexReplay } from '../src/codexReplay'
 /**
  * TraceRoost standalone server — runs the dashboard outside VS Code.
  *
@@ -1257,7 +1258,7 @@ function strippedCardJsons(summary: ReturnType<typeof summarizeSpans>): string[]
     const reusable = logSessions.get(s.sessionId) === s
     let json = reusable ? strippedCardJson.get(s) : undefined
     if (json === undefined) {
-      json = JSON.stringify({ ...s, timeline: [] })
+      json = JSON.stringify({ ...s, transcriptSource: undefined, timeline: [] })
       if (reusable) strippedCardJson.set(s, json)
     }
     return json
@@ -2022,7 +2023,11 @@ function handleUiRequest(req: http.IncomingMessage, res: http.ServerResponse): v
     const summary = buildSessionSummary()
     const session = summary?.sessions.find(s => s.sessionId === sessionId) ?? null
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ timeline: session?.timeline ?? [] }))
+    try {
+      res.end(JSON.stringify({ timeline: session ? loadCodexReplay({ ...session, transcriptSource: logSessions.get(sessionId)?.transcriptSource }) : [] }))
+    } catch {
+      res.end(JSON.stringify({ timeline: session?.timeline ?? [], warning: 'The local transcript could not be read.' }))
+    }
     return
   }
 

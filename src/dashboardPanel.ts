@@ -209,7 +209,7 @@ export class DashboardPanel {
         this.sessionSync.reset()
         this.update()
       } else if (msg.type === 'loadSessionDetail' && msg.sessionId) {
-        const timeline = this.repo.loadSessionTimeline(msg.sessionId as string)
+        const timeline = await this.repo.loadSessionReplay(msg.sessionId as string)
         this.panel.webview.postMessage({ type: 'sessionDetail', sessionId: msg.sessionId, timeline })
       } else if (msg.type === 'getGitOutcome' && msg.sessionId) {
         this.sendGitOutcome(

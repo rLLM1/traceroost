@@ -220,7 +220,7 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
     assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [copilot, oldCopilot, claude].sort())
   })
 
-  test('a version-8 state file re-reads only Claude transcripts within retention (tool-call and 1-hour cache costs), once', () => {
+  test('a version-8 state applies the Claude cost and Codex replay migrations within retention, once', () => {
     const saved = process.env['CLAUDE_CONFIG_DIR']
     const projects = path.join(tmpDir, 'claude', 'projects')
     fs.mkdirSync(projects, { recursive: true })
@@ -240,14 +240,30 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
         [codexFile]: { bytesRead: 10, mtimeMs: now },
       } }))
       const restored = new LogReader()
-      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 2)
-      assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [oldMain, cursor, codexFile].sort())
+      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 3)
+      assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [oldMain, cursor].sort())
       writeLogFileState(storageDir, restored.exportFileState())
       assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
     } finally {
       if (saved === undefined) delete process.env['CLAUDE_CONFIG_DIR']
       else process.env['CLAUDE_CONFIG_DIR'] = saved
     }
+  })
+
+  test('replay upgrades re-read Codex and Antigravity once and keep unrelated and expired files', () => {
+    const now = Date.now()
+    const agy = path.join(tmpDir, '.gemini', 'antigravity-cli', 'brain', 'session', 'transcript.jsonl')
+    const oldAgy = path.join(tmpDir, '.gemini', 'antigravity-cli', 'brain', 'old', 'transcript.jsonl')
+    const other = path.join(tmpDir, 'other.jsonl')
+    fs.writeFileSync(path.join(storageDir, LOG_FILE_STATE_FILENAME), JSON.stringify({ version: 9, files: {
+      [codexFile]: { bytesRead: 10, mtimeMs: now }, [agy]: { bytesRead: 10, mtimeMs: now },
+      [oldAgy]: { bytesRead: 10, mtimeMs: now - 200 * 86_400_000 }, [other]: { bytesRead: 10, mtimeMs: now },
+    } }))
+    const reader = new LogReader()
+    assert.strictEqual(restoreLogFileState(reader, storageDir, 90), 2)
+    assert.deepStrictEqual(Object.keys(reader.exportFileState()).sort(), [oldAgy, other].sort())
+    writeLogFileState(storageDir, reader.exportFileState())
+    assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0)
   })
 
   test('a missing state file reads as current (a fresh install parses everything anyway)', () => {

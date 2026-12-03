@@ -72,6 +72,8 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
       }
     }
 
+    const resultIds = new Set(traceSpans.filter(s => isCodexToolResultSpan(s.name)).map(s => getFirstAttr(s, ['call_id'])).filter(Boolean))
+    const seenToolIds = new Set<string>()
     let lastTtftMs = 0
     const timeline: TimelineEntry[] = []
     const backgroundSpans: BackgroundSpanSummary[] = []
@@ -151,6 +153,10 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
         // the corresponding tool_result will own the timeline entry and carry merged data.
         if (isCodexToolCallSpan(child.name) && callId && toolNameByCallId.has(callId)) { continue }
 
+        if (callId && resultIds.has(callId) && !isCodexToolResultSpan(child.name)) continue
+        if (callId && seenToolIds.has(callId)) continue
+        if (!callId && resultIds.size > 0 && !isCodexToolResultSpan(child.name)) continue
+        if (callId) seenToolIds.add(callId)
         totalToolCalls++
 
         // Resolve tool name: pre-indexed from tool_decision, then span-local attributes.
@@ -240,6 +246,8 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
           spanId: child.spanId,
           label: toolName,
           durationMs: dur,
+          callId: callId || undefined,
+          outputTruncated: getFirstAttr(child, ['output_truncated']) === 'true',
           toolInput: argsStr || undefined,
           isError,
           errorMessage: isError
@@ -274,6 +282,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
           action: getFirstAttr(child, ['codex.event.type', 'event.kind', 'stop_reason']) || undefined,
           responseText: getFirstAttr(child, ['output_text', 'assistant_response']) || undefined,
           durationMs: childDur,
+          durationKnown: childDur > 0,
           isError,
           errorMessage: isError ? (child.status?.message || undefined) : undefined,
           timestamp: ts,
@@ -343,7 +352,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
     const primaryModel = rankedModels[0] || model
     const models = rankedModels.length > 0 ? rankedModels : (primaryModel ? [primaryModel] : [])
 
-    const allEndTimes = traceSpans.map(s => nanoToMs(s.endTime) || s.receivedAt || 0).filter(t => t > 0)
+    const allEndTimes = timeline.map(e => Date.parse(e.timestamp) + e.durationMs).filter(t => Number.isFinite(t) && t > 0)
     const endMs = allEndTimes.length > 0 ? Math.max(...allEndTimes) : startMs
     const durationMs = endMs - startMs
 
@@ -373,7 +382,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
       // Codex's OTEL spans carry no signal (yet) for a session spawned by something other than
       // a human — no equivalent of Claude Code's is_sidechain has been observed. Explicit 'user'
       // default, matching the JSONL log reader below, rather than leaving this undefined.
-      initiator: 'user' as const,
+      initiator: primaryModel.includes('auto-review') ? 'agent' as const : 'user' as const,
       conversationId: conversationId || undefined,
       ...(codexTurnId ? { codexTurnId } : {}),
       workspace,

@@ -240,10 +240,23 @@ export class DatabaseReader {
         ...readIdentity(col(row, 'derived'), col(row, 'source_rank'), col(row, 'subagent_count')),
         ...(typeof col(row, 'git_branch') === 'string' && col(row, 'git_branch') ? { gitBranch: col(row, 'git_branch') as string } : {}),
         ...readConversation(col(row, 'conversation_id')),
+        ...this.replayFlags(col(row, 'replay_json') as string),
         timeline:         [],
         backgroundSpans:  [],
       } satisfies SessionSummaryCard
     })
+  }
+
+  private replayFlags(json: string): Partial<SessionSummaryCard> {
+    const meta = this._parseJson<Partial<SessionSummaryCard>>(json, {})
+    return { hasTranscript: meta.hasTranscript, transcriptComplete: meta.transcriptComplete }
+  }
+
+  loadReplaySource(sessionId: string): Pick<SessionSummaryCard, 'model' | 'transcriptSource'> | undefined {
+    const row = this.db.exec(`SELECT model, replay_json FROM sessions WHERE session_id = '${this._esc(sessionId)}'`)[0]?.values[0]
+    if (!row) return undefined
+    const meta = this._parseJson<Partial<SessionSummaryCard>>(row[1] as string, {})
+    return { model: row[0] as string, transcriptSource: meta.transcriptSource }
   }
 
   loadSessionTimeline(sessionId: string): TimelineEntry[] {
@@ -260,6 +273,7 @@ export class DatabaseReader {
       const id = ecol(row, 'id') as number
       entryIds.push(id)
       return {
+        ...this._parseJson<Partial<TimelineEntry>>(ecol(row, 'replay_json') as string, {}),
         type:         ecol(row, 'type') as TimelineEntry['type'],
         spanId:       ecol(row, 'span_id') as string,
         label:        (ecol(row, 'label') as string) ?? '',
@@ -520,6 +534,7 @@ export class DatabaseReader {
         ...readIdentity(col(row, 'derived'), col(row, 'source_rank'), col(row, 'subagent_count')),
         ...(typeof col(row, 'git_branch') === 'string' && col(row, 'git_branch') ? { gitBranch: col(row, 'git_branch') as string } : {}),
         ...readConversation(col(row, 'conversation_id')),
+        ...this.replayFlags(col(row, 'replay_json') as string),
         timeline:         [],
         backgroundSpans:  [],
       } satisfies SessionSummaryCard

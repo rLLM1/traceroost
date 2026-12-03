@@ -9,6 +9,7 @@
  */
 import type { SessionSummaryCard } from './summarizers/summarizerTypes'
 import { sourceRankOf } from './traceIdentity'
+import { mergeCodexTimeline } from './codexReplay'
 
 /** The conversation a card belongs to — what the conversation marker groups by: the log
  *  parser's conversationId, else (a Claude OTEL card) Claude Code's own session id. */
@@ -30,6 +31,19 @@ export function mergeCardsByKey(otelCards: SessionSummaryCard[], logCards: Itera
   for (const log of logCards) {
     const otel = byKey.get(log.sessionId)
     if (!otel) { merged.push(log); continue }
+    if (log.source === 'codex' && log.hasTranscript) {
+      const timeline = mergeCodexTimeline(log.timeline, otel.timeline)
+      // The local turn's events and completion bound are authoritative. Usage prefers the
+      // transcript once it has caught up; never add two copies of the same model call.
+      const logCalls = log.timeline.filter(e => e.type === 'llm').length
+      const caughtUp = logCalls > 0 && logCalls >= Math.max(otel.totalLlmCalls, otel.timeline.filter(e => e.type === 'llm').length)
+      byKey.set(log.sessionId, {
+        ...otel, ...log, dataSource: 'otel', sourceRank: Math.max(sourceRankOf(otel), sourceRankOf(log)),
+        ...(!caughtUp ? { inputTokens: otel.inputTokens, outputTokens: otel.outputTokens, cacheReadTokens: otel.cacheReadTokens, cacheCreateTokens: otel.cacheCreateTokens, cacheHitRate: otel.cacheHitRate, totalLlmCalls: otel.totalLlmCalls, turns: otel.turns, durationMs: otel.durationMs, totalToolCalls: otel.totalToolCalls, toolCounts: otel.toolCounts, transcriptComplete: false } : {}),
+        timeline,
+      })
+      continue
+    }
     const winner = sourceRankOf(log) > sourceRankOf(otel) ? log : otel
     const loser = winner === log ? otel : log
     const extra: Partial<SessionSummaryCard> = {}

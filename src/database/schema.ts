@@ -237,6 +237,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   source_rank         INTEGER,
   subagent_count      INTEGER,
   git_branch          TEXT,
+  replay_json         TEXT,
   created_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER) * 1000)
 );
 
@@ -266,7 +267,8 @@ CREATE TABLE IF NOT EXISTS timeline_entries (
   error_message TEXT,
   timestamp     TEXT    NOT NULL DEFAULT '',
   speed         TEXT,
-  has_blob      INTEGER NOT NULL DEFAULT 0
+  has_blob      INTEGER NOT NULL DEFAULT 0,
+  replay_json   TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_timeline_session ON timeline_entries (session_id, position);

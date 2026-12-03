@@ -8,6 +8,10 @@ import { sourceRankOf } from '../traceIdentity'
 
 // Strings below this length are kept inline in the DB row rather than written to a blob file.
 const BLOB_MIN_LENGTH = 512
+function inline(value: string | undefined): string | undefined { return value && value.length < BLOB_MIN_LENGTH ? value : undefined }
+function replayMetadata(card: SessionSummaryCard): string | null {
+  return card.hasTranscript ? JSON.stringify({ hasTranscript: true, transcriptComplete: card.transcriptComplete, transcriptSource: card.transcriptSource }) : null
+}
 
 // Minimal sql.js surface needed for write operations.
 interface WriteableDb {
@@ -32,9 +36,10 @@ const INSERT_SESSION_SQL = `INSERT OR REPLACE INTO sessions (
         files_read, files_changed, files_written, files_searched, files_changed_note, cost_usd,
         data_source, models, one_shot_stats, initiator, conversation_id,
         language, language_secondary, files_changed_count, lines_added, lines_removed,
-        derived, source_rank, subagent_count, git_branch
+        derived, source_rank, subagent_count, git_branch, replay_json
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-        COALESCE(?, (SELECT git_branch FROM sessions WHERE session_id = ?)))`
+        COALESCE(?, (SELECT git_branch FROM sessions WHERE session_id = ?)),
+        COALESCE(?, (SELECT replay_json FROM sessions WHERE session_id = ?)))`
 
 // sessions.created_at's column default (schema.ts) — what every INSERT OR REPLACE of a row sets.
 const CREATED_AT_NOW_SQL = "CAST(strftime('%s', 'now') AS INTEGER) * 1000"
@@ -43,8 +48,8 @@ const INSERT_TIMELINE_SQL = `INSERT INTO timeline_entries (
         session_id, span_id, position, type, label, model,
         input_tokens, output_tokens, cache_read_tokens, cache_create_tokens, cache_create_1h_tokens,
         ttft, duration_ms, action, decision,
-        is_error, error_message, timestamp, has_blob
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        is_error, error_message, timestamp, has_blob, replay_json
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 const INSERT_EDIT_SQL = `INSERT INTO edit_details (timeline_entry_id, file_path, tool_name, has_blob)
        VALUES (?,?,?,?)`
@@ -140,6 +145,9 @@ export class DatabaseWriter {
       queued.conversationId ??= card.conversationId
       queued.subagentCount ??= card.subagentCount
       queued.gitBranch ??= card.gitBranch
+      queued.transcriptSource ??= card.transcriptSource
+      queued.hasTranscript ??= card.hasTranscript
+      queued.transcriptComplete ??= card.transcriptComplete
       if (queued.cacheCreateTokens === card.cacheCreateTokens) queued.cacheCreate1hTokens ??= card.cacheCreate1hTokens
       return
     }
@@ -180,6 +188,7 @@ export class DatabaseWriter {
    *  Claude transcript) which of its cache writes had a 1-hour TTL. That split is only taken when
    *  both sources count the same cache writes, so it can never land on different numbers. */
   private _backfillFrom(card: SessionSummaryCard): void {
+    if (card.hasTranscript) this.db.run('UPDATE sessions SET replay_json = ? WHERE session_id = ?', [replayMetadata(card), card.sessionId])
     const conversation = conversationKey(card)
     // What the 1-hour writes add to the cost: the card priced as it is, less the card priced with
     // every write at the 5-minute rate. Added to the stored cost_usd in the same statement that
@@ -465,6 +474,8 @@ export class DatabaseWriter {
       // An OTEL card replacing the transcript's row keeps the branch the transcript recorded.
       card.gitBranch ?? null,
       card.sessionId,
+      replayMetadata(card),
+      card.sessionId,
     ]
   }
 
@@ -503,6 +514,8 @@ export class DatabaseWriter {
       entry.errorMessage ?? null,
       entry.timestamp,
       hasBlob ? 1 : 0,
+      JSON.stringify({ role: entry.role, callId: entry.callId, requestId: entry.requestId, nested: entry.nested, durationKnown: entry.durationKnown, outputTruncated: entry.outputTruncated, resultSummary: entry.resultSummary,
+        responseText: inline(entry.responseText), toolInput: inline(entry.toolInput), fullResult: inline(entry.fullResult) }),
     ]
   }
 

@@ -393,6 +393,8 @@ export class TraceRoostDb {
  * permanent: a store from any earlier build must still find its column.
  */
 export const KEPT_TABLE_COLUMNS: readonly ColumnMigration[] = [
+  { table: 'sessions', column: 'replay_json', ddl: 'TEXT' },
+  { table: 'timeline_entries', column: 'replay_json', ddl: 'TEXT' },
   // e.g. { table: 'limit_plan_status', column: 'seat_count', ddl: 'INTEGER' }
   // The branch an agent recorded for the turn (SessionSummaryCard.gitBranch) — a new column, not a
   // TRACE_STORE_VERSION bump, so the stored history is kept.

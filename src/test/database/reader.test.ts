@@ -77,6 +77,27 @@ async function seedDb(db: SqlDb, cards: SessionSummaryCard[]) {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 suite('DatabaseReader', () => {
+  test('replay metadata and short message content survive a database round trip', async () => {
+    const db = await openDb()
+    try {
+      const transcriptSource = { filePath: '/local/rollout.jsonl', start: 2, end: 9 }
+      const card = makeCard({ hasTranscript: true, transcriptComplete: true, transcriptSource,
+        timeline: [{ type: 'message', spanId: 'answer', role: 'assistant', label: 'Answer', responseText: 'Recorded answer', durationMs: 0, durationKnown: false, outputTruncated: true, isError: false, timestamp: '2024-06-01T12:00:01Z' }] })
+      await seedDb(db, [card])
+      const reader = new DatabaseReader(db, makeStorageUri())
+      assert.strictEqual(reader.listSessions()[0].hasTranscript, true)
+      assert.strictEqual(reader.listSessions()[0].transcriptSource, undefined, 'source paths stay out of webview summaries')
+      assert.deepStrictEqual(reader.loadReplaySource(card.sessionId)?.transcriptSource, transcriptSource)
+      const entry = reader.loadSessionTimeline(card.sessionId)[0]
+      assert.strictEqual(entry.responseText, 'Recorded answer')
+      assert.strictEqual(entry.role, 'assistant')
+      assert.strictEqual(entry.durationKnown, false)
+      assert.strictEqual(entry.outputTruncated, true)
+      await seedDb(db, [{ ...card, hasTranscript: undefined, transcriptSource: undefined }])
+      assert.deepStrictEqual(reader.loadReplaySource(card.sessionId)?.transcriptSource, transcriptSource, 'live telemetry retains the transcript pointer')
+    } finally { db.close() }
+  })
+
   test('the 1-hour cache writes round-trip on the session and its calls; older rows read without them', async () => {
     const db = await openDb()
     const call = { type: 'tool' as const, spanId: 'c1', label: 'Tool calls', durationMs: 0, isError: false, timestamp: '',
