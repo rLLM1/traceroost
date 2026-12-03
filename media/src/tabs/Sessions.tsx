@@ -341,7 +341,9 @@ function resolveEvidence(insights: Insight[], timeline: SessionSummaryCard['time
   return out
 }
 
-function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
+type ConversationInfo = { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }
+
+function SessionDetail({ sess, conversation }: { sess: SessionSummaryCard; conversation?: ConversationInfo }) {
   const [section, setSection] = useState<Section>(sess.source === 'codex' || sess.source === 'antigravity' ? 'replay' : 'overview')
   // The signal being inspected in the waterfall (its insight title), and the row to bring into
   // view — `nonce` re-triggers the scroll when the same row is asked for twice.
@@ -498,6 +500,16 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
     <div style="border-top:1px solid var(--border)" onClick={e => e.stopPropagation()}>
       <LimitHitBanner sessionId={sess.sessionId} />
       <PlanLimitDetail sessionId={sess.sessionId} />
+      {conversation && <div style="padding:8px 14px;font-size:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <span>{sess.source === 'codex' || sess.source === 'antigravity' ? 'Turn' : 'Part'} {conversation.index} of {conversation.total} in this conversation. Tool counts apply to this row.</span>
+        <button type="button" class="link-btn"
+          disabled={isSameIdSet(evidenceSessionIds.value, conversation.memberIds)}
+          onClick={() => {
+            evidenceSessionIds.value = new Set(conversation.memberIds)
+            evidenceSessionLabel.value = 'from this conversation'
+            evidenceSessionPrompt.value = conversation.firstPrompt || null
+          }}>Show conversation ({conversation.total} traces)</button>
+      </div>}
       {/* Identity line (Trace ID, Repo) on top, section tabs on their own line beneath it. */}
       <div style="display:flex;align-items:center;gap:0;padding:2px 8px 0;background:var(--vscode-editorWidget-background,var(--bg));overflow-x:auto">
         <span
@@ -885,15 +897,14 @@ function WaterfallEvidenceBar({ evidence, focused, cursor, stepNumber, onFocus, 
   )
 }
 
-// A log file can now split into several session cards when a large idle gap separates two real
-// conversations within it (see splitLinesOnPromptGaps in logReader.ts) — those cards share a
+// A conversation can split into cards per turn or across an idle gap — those cards share a
 // conversationId. Builds a per-sessionId lookup (color + "part X of Y") for every session that
 // still has 2+ siblings visible in the given list, so the Sessions table can color-code and label
 // rows that are really one conversation split across multiple cards. Computed over the full
 // filtered list (not just the current page) so a group's color/labels stay consistent regardless
 // of which page a sibling happens to land on; a sibling hidden by an active filter just means that
 // group won't be colored at all here (nothing misleading — no "phantom" sibling implied).
-function buildConversationInfo(sessions: SessionSummaryCard[]): Map<string, { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }> {
+function buildConversationInfo(sessions: SessionSummaryCard[]): Map<string, ConversationInfo> {
   const byConversation = new Map<string, SessionSummaryCard[]>()
   for (const s of sessions) {
     if (!s.conversationId) continue
@@ -901,7 +912,7 @@ function buildConversationInfo(sessions: SessionSummaryCard[]): Map<string, { co
     if (group) group.push(s)
     else byConversation.set(s.conversationId, [s])
   }
-  const info = new Map<string, { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }>()
+  const info = new Map<string, ConversationInfo>()
   for (const [conversationId, members] of byConversation) {
     if (members.length < 2) continue
     const color = getConversationColor(conversationId)
@@ -944,7 +955,7 @@ const PROMPT_PREVIEW_CHARS = 60
 
 function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation }: {
   sess: SessionSummaryCard; showWorkspace: boolean; showOutcome: boolean; showLimit: boolean
-  conversation?: { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }
+  conversation?: ConversationInfo
 }) {
   const [expanded, setExpanded] = useState(false)
   const isFocused = focusedSessionId.value === sess.sessionId
@@ -1028,7 +1039,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation 
               aria-label={`Part ${conversation.index} of ${conversation.total} of the same conversation. Show just this conversation`}
               title={isIsolatedToThisGroup
                 ? `Part ${conversation.index} of ${conversation.total}, showing just this conversation. Click again to clear.`
-                : `Part ${conversation.index} of ${conversation.total} of the same conversation, split into separate rows by a long gap. Click to show just this conversation.`}
+                : `Part ${conversation.index} of ${conversation.total} of the same conversation. Turns and conversation segments appear in separate rows. Click to show just this conversation.`}
               onClick={(e: MouseEvent) => {
                 e.stopPropagation()
                 if (isIsolatedToThisGroup) {
@@ -1174,7 +1185,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation 
       {expanded && (
         <tr ref={detailRef} style="border-bottom:1px solid var(--vscode-panel-border)">
           <td colspan={12 + (showWorkspace ? 1 : 0) + (showOutcome ? 1 : 0) + (showLimit ? 1 : 0)} style="padding:0">
-            <SessionDetail sess={sess} />
+            <SessionDetail sess={sess} conversation={conversation} />
           </td>
         </tr>
       )}

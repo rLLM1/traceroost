@@ -27,10 +27,15 @@ export function ToolsChart({ sessions }: { sessions: SessionSummaryCard[] }) {
 
   if (entries.length === 0) {
     const allLog = sessions.length > 0 && sessions.every(s => s.dataSource === 'log')
+    const hasTranscripts = sessions.length > 0 && sessions.every(s => s.hasTranscript)
+    const singleTurn = sessions.length === 1 && (sessions[0].source === 'codex' || sessions[0].source === 'antigravity')
     return (
       <div class="empty-state">
-        No tool calls recorded for this session
-        {allLog && <LogIngestionNote feature="tool call" />}
+        {singleTurn ? 'No tool calls recorded in this turn.' : 'No tool calls recorded for these traces.'}
+        {singleTurn && hasTranscripts && <div style="margin-top:8px;font-size:12px;line-height:1.5">
+          Tool calls are counted separately for each turn. Other turns in this conversation may contain tools.
+        </div>}
+        {allLog && !hasTranscripts && <LogIngestionNote feature="tool call" />}
       </div>
     )
   }

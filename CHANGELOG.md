@@ -14,6 +14,8 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Fixed
 
+- **A turn without tools no longer implies OTel is missing.** Transcript-backed Tools panels explain that calls are counted per turn, and trace details offer a visible link to the other turns in the conversation. Capture hints describe future telemetry without promising to recover past events.
+
 - **Codex replay keeps prompts, answers, and tool results across transcript formats.** Per-response usage is counted once, newer live totals survive a lagging transcript, wrapper events do not inflate tool counts, and completion-only events no longer imply measured latency.
 - **Replay content survives VS Code persistence.** Transcript pointers and event metadata are retained; full content is loaded on demand in both the extension and standalone dashboard, while local source paths stay out of session summaries.
 

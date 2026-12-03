@@ -33,3 +33,28 @@ for (const source of ['codex', 'antigravity']) {
     expect(errors).toEqual([])
   })
 }
+
+test('a transcript turn without tools explains its scope and links to the other turns', async ({ page }) => {
+  const plain = { ...sessions[0], source: 'codex', dataSource: 'log', hasTranscript: true, transcriptComplete: true,
+    conversationId: 'conversation', totalToolCalls: 0, toolCounts: {}, userRequest: 'Explain the result' }
+  const withTools = { ...plain, sessionId: 'with-tools', traceId: 'with-tools', startTime: sessions[1].startTime,
+    totalToolCalls: 2, toolCounts: { exec: 2 }, userRequest: 'Run the checks' }
+  const unrelated = { ...sessions[2], sessionId: 'unrelated', userRequest: 'Unrelated request' }
+  await page.goto('/')
+  await page.locator('#sessions-content').waitFor()
+  await page.evaluate(sessions => window.postMessage({ type: 'update', sessionSummary: { sessions } }, '*'), [plain, withTools, unrelated])
+  const row = page.locator('tr.trace-row', { hasText: 'Explain the result' })
+  await row.locator('button.trace-expand').click()
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click()
+  const panel = page.getByRole('tabpanel')
+  await expect(panel).toContainText('No tool calls recorded in this turn.')
+  await expect(panel).toContainText('Tool calls are counted separately for each turn.')
+  await expect(panel.getByRole('button', { name: 'Configuring OTel ingestion' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Show conversation (2 traces)', exact: true }).click()
+  await expect(page.locator('tr.trace-row')).toHaveCount(2)
+  await expect(page.locator('tr.trace-row', { hasText: 'Unrelated request' })).toHaveCount(0)
+  await row.locator('button.trace-expand').click()
+  await page.locator('tr.trace-row', { hasText: 'Run the checks' }).locator('button.trace-expand').click()
+  await page.getByRole('tab', { name: 'Tools (2)', exact: true }).click()
+  await expect(page.getByRole('img', { name: /Tool calls, 2 in total/ })).toBeVisible()
+})
