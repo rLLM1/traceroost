@@ -4,8 +4,9 @@
  * `type` (the CORTEX step type without its prefix), and the tables LogReader reads from the
  * conversation's SQLite database (`conversations/<uuid>.db`).
  *
- * Best-effort: no real agy capture is committed. Every name here comes from agentsview's parser
- * and its tests (third-party evidence) — see README → Antigravity and the "must confirm" list
+ * Best-effort: no real agy capture is committed. Original names come from agentsview's parser
+ * and its tests; GENERIC and ERROR_MESSAGE content was confirmed in local transcripts.
+ * See README → Antigravity and the "must confirm" list
  * there. A step type not listed is reported as unknown, which is exactly the signal a real
  * capture's first `traceroost doctor` run should give.
  *
@@ -24,10 +25,13 @@ export const ANTIGRAVITY_RECORDS: KnownRecords = {
     USER_INPUT:       ['step_index'],
     // Assistant text, reasoning and tool calls; any of them may be absent on a given step.
     PLANNER_RESPONSE: ['step_index'],
+    // Confirmed in local agy transcripts: unpaired tool output and explicit errors.
+    GENERIC:         ['step_index'],
+    ERROR_MESSAGE:   ['step_index'],
   },
   ignored: [
     // Injected context and bookkeeping — never a turn opener.
-    'CONVERSATION_HISTORY', 'SYSTEM_MESSAGE', 'CHECKPOINT', 'ERROR_MESSAGE',
+    'CONVERSATION_HISTORY', 'SYSTEM_MESSAGE', 'CHECKPOINT',
     // Tool-execution steps: the call itself is read from the planner step's `tool_calls`; these
     // lines carry no structured result, exit code or call id. Only the step types agentsview's
     // parser and tests name — any other is reported unknown until a real capture lists it.
@@ -37,7 +41,9 @@ export const ANTIGRAVITY_RECORDS: KnownRecords = {
   structural: [],
   reads: {
     USER_INPUT:       ['content', 'created_at', 'source'],
-    PLANNER_RESPONSE: ['content', 'thinking', 'tool_calls', 'created_at'],
+    PLANNER_RESPONSE: ['content', 'thinking', 'tool_calls', 'created_at', 'status'],
+    GENERIC:         ['content', 'created_at', 'status', 'error', 'truncated_fields'],
+    ERROR_MESSAGE:   ['content', 'created_at', 'status', 'error', 'truncated_fields'],
   },
 }
 

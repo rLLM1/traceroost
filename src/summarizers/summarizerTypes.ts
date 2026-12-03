@@ -9,6 +9,9 @@ export interface SessionSummaryCard {
   dataSource: 'otel' | 'log'
   initiator?: 'user' | 'agent' | 'api'
   conversationId?: string
+  hasTranscript?: boolean
+  transcriptComplete?: boolean
+  transcriptSource?: { filePath: string; start: number; end: number }
   /** The git branch the agent recorded for this turn when it ran (Claude Code transcript lines'
    *  `gitBranch`, a Codex rollout's `session_meta.git.branch`) — captured then, not read from the
    *  repo's current HEAD later. Undefined when the source records none. Local only: TraceRoost
@@ -86,7 +89,12 @@ export interface SessionSummaryCard {
 }
 
 export interface TimelineEntry {
-  type: 'llm' | 'tool' | 'user_input' | 'background'
+  type: 'llm' | 'tool' | 'user_input' | 'background' | 'message'
+  role?: 'user' | 'assistant' | 'tool'
+  callId?: string
+  nested?: boolean
+  durationKnown?: boolean
+  outputTruncated?: boolean
   spanId: string
   label: string
   thinking?: string

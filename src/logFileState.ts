@@ -45,8 +45,9 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  *    TTL split was never stored. Claude transcripts within retention are read again; keys are
  *    unchanged, so rows are rewritten in place (an OTEL row keeps its rank and takes the split
  *    from the re-read transcript, see DatabaseWriter._backfillFrom).
+ * 10: Antigravity transcripts are re-read to recover recorded outputs and errors.
  */
-export const LOG_FILE_STATE_VERSION = 9
+export const LOG_FILE_STATE_VERSION = 10
 
 /** A Copilot CLI session log: `<session-state>/<session id>/events.jsonl`. */
 const COPILOT_CLI_EVENTS = /[\\/]session-state[\\/][^\\/]+[\\/]events\.jsonl$/
@@ -113,6 +114,7 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
       const roots = claudeProjectsRoots()
       forget(filePath => isClaudeTranscriptPath(filePath, roots))
     }
+    if (version < 10) forget(filePath => /[/\\]antigravity-cli[/\\]/.test(filePath))
   }
   lr.importFileState(files)
   return forgotten

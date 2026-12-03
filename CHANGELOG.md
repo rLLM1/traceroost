@@ -4,6 +4,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Antigravity transcript content is preserved.** Recorded assistant messages, unpaired tool output, errors, and source-truncation markers survive ingestion; unavailable execution timing stays unknown. Existing transcripts are re-read on upgrade.
+
 ## [1.3.1] (2026-11-29)
 
 ### Added

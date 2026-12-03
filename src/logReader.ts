@@ -2393,8 +2393,8 @@ export class LogReader {
    *  - Without a database (or with no usage-bearing generation in the turn yet), the turn has no
    *    token counts, its model is the `agy` placeholder that matches no rate — so cost reads as
    *    unknown, never $0 — and it is SOURCE_RANK_PARTIAL, like Cursor's.
-   *  - Tool calls come from planner steps' `tool_calls` (name + args); no result, error or
-   *    duration exists, so every tool entry is isError: false, durationMs: 0. */
+   *  - Tool calls come from planner steps' `tool_calls` (name + args). GENERIC records contain
+   *    tool output but no reliable call id, so replay shows them separately in step order. */
   private _parseAntigravityConversation(c: AntigravityConversation, mtimeMs: number, unit: string): LogSessionResult[] {
     // ── Transcript ─────────────────────────────────────────────────────────
     let records: unknown[] | null = null
@@ -2413,6 +2413,9 @@ export class LogReader {
           content: typeof o['content'] === 'string' ? o['content'] : '',
           thinking: typeof o['thinking'] === 'string' ? o['thinking'] : '',
           toolCalls: Array.isArray(o['tool_calls']) ? (o['tool_calls'] as unknown[]) : [],
+          status: typeof o['status'] === 'string' ? o['status'] : '',
+          error: typeof o['error'] === 'string' ? o['error'] : '',
+          truncated: Array.isArray(o['truncated_fields']) && o['truncated_fields'].includes('content'),
         })
       }
       // Lines are not necessarily in step order.
@@ -2546,6 +2549,24 @@ export class LogReader {
         events.push({ ms: startMs, entry: { type: 'user_input', spanId: `agy-u-${spanPrefix}-${p.idx}`, label: 'User', durationMs: 0, isError: false, timestamp: toIso(startMs), responseText: userRequest || undefined } })
       }
       const planners = turnLines.filter(l => l.type === 'PLANNER_RESPONSE')
+      // Keep every recorded assistant answer and tool output, including planner steps without
+      // a matching usage row. Do not invent a pairing between parallel calls and GENERIC output.
+      for (const l of turnLines) {
+        const assistant = l.type === 'PLANNER_RESPONSE'
+        const output = l.type === 'GENERIC' || l.type === 'ERROR_MESSAGE'
+        const body = l.content || (output ? l.error : '')
+        if ((!assistant && !output) || !body) continue
+        const limit = 131072
+        events.push({ ms: l.ms || startMs, entry: {
+          type: 'message', spanId: `agy-message-${spanPrefix}-${l.idx}`,
+          role: assistant ? 'assistant' : 'tool',
+          label: assistant ? (l.toolCalls.length ? 'Assistant' : 'Answer') : l.type === 'ERROR_MESSAGE' ? `Agent error (step ${l.idx})` : `Tool output (step ${l.idx})`,
+          responseText: body.length > limit ? body.slice(0, limit) + '\n[Replay display truncated at 131,072 characters]' : body,
+          outputTruncated: l.truncated,
+          durationMs: 0, durationKnown: false, timestamp: toIso(l.ms || startMs),
+          isError: l.type === 'ERROR_MESSAGE' || !!l.error || l.status === 'ERROR' || l.status === 'FAILED',
+        } })
+      }
       for (const l of planners) {
         const at = l.ms || startMs
         l.toolCalls.forEach((call, k) => {
@@ -2567,7 +2588,7 @@ export class LogReader {
             label: target ? `${name}: ${path.basename(target)}` : name,
             action: name,
             toolInput: Object.keys(args).length > 0 ? JSON.stringify(args) : undefined,
-            durationMs: 0, isError: false, timestamp: toIso(at),
+            durationMs: 0, durationKnown: false, isError: false, timestamp: toIso(at),
           } })
         })
       }
@@ -2588,7 +2609,7 @@ export class LogReader {
             model: g.model ?? undefined,
             inputTokens: g.usage.input + g.usage.cacheRead, outputTokens: g.usage.output,
             cacheReadTokens: g.usage.cacheRead, cacheCreateTokens: 0,
-            durationMs: 0, isError: false, timestamp: toIso(at),
+            durationMs: 0, durationKnown: false, isError: false, timestamp: toIso(at),
             responseText: planner?.content || undefined, thinking: planner?.thinking || undefined,
           } })
         })
@@ -2598,7 +2619,7 @@ export class LogReader {
           if (!l.content && !l.thinking && l.toolCalls.length > 0) return
           events.push({ ms: at, entry: {
             type: 'llm', spanId: `agy-step-${spanPrefix}-${l.idx}`, label: `Turn ${k + 1}`,
-            durationMs: 0, isError: false, timestamp: toIso(at),
+            durationMs: 0, durationKnown: false, isError: false, timestamp: toIso(at),
             responseText: l.content || undefined, thinking: l.thinking || undefined,
           } })
         })
@@ -2620,6 +2641,9 @@ export class LogReader {
         hasUsage && models.length > 0 ? models : undefined,
       )
       card.conversationId = c.id
+      card.hasTranscript = !!c.transcript
+      const lastLine = turnLines[turnLines.length - 1]
+      card.transcriptComplete = t < openers.length - 1 || !!(lastLine?.type === 'PLANNER_RESPONSE' && lastLine.status === 'DONE' && lastLine.content && !lastLine.toolCalls.length)
       card.derived = true
       card.sourceRank = hasUsage ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ card, workspace })
@@ -3063,6 +3087,9 @@ interface AntigravityStep {
   content: string
   thinking: string
   toolCalls: unknown[]
+  status: string
+  error: string
+  truncated: boolean
 }
 
 interface AntigravityHistoryRow {

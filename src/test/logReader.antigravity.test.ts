@@ -140,6 +140,26 @@ suite('LogReader — Antigravity CLI (synthetic)', () => {
   const reader = (observe?: (f: string, o: FileObservation) => void) => new LogReader({ sqlFactory: sql as unknown as OpenCodeSqlFactory, observe })
   const byStart = (rs: LogSessionResult[]) => [...rs].sort((a, b) => a.card.startTime.localeCompare(b.card.startTime))
 
+  test('replay preserves unpaired tool output, truncation, errors and answers without usage rows', () => {
+    writeConversation(sql, root, ID, { transcript: [
+      { step_index: 0, type: 'USER_INPUT', created_at: iso(T0), content: 'Read and test' },
+      { step_index: 1, type: 'PLANNER_RESPONSE', created_at: iso(T0 + 1000), content: 'Checking both.', tool_calls: [{ name: 'read_file', args: { Path: '/tmp/a' } }, { name: 'run_command', args: { CommandLine: 'test' } }] },
+      { step_index: 2, type: 'GENERIC', created_at: iso(T0 + 2000), status: 'DONE', content: 'file content', truncated_fields: ['content'] },
+      { step_index: 3, type: 'GENERIC', created_at: iso(T0 + 3000), status: 'DONE', content: 'test result' },
+      { step_index: 4, type: 'ERROR_MESSAGE', created_at: iso(T0 + 4000), content: 'Retry needed' },
+      { step_index: 5, type: 'PLANNER_RESPONSE', created_at: iso(T0 + 5000), status: 'DONE', content: 'Here is the answer.' },
+    ] })
+    const card = scanAgy(reader())[0].card
+    const messages = card.timeline.filter(e => e.type === 'message')
+    assert.deepStrictEqual(messages.map(e => e.responseText), ['Checking both.', 'file content', 'test result', 'Retry needed', 'Here is the answer.'])
+    assert.strictEqual(messages[1].outputTruncated, true)
+    assert.strictEqual(messages[3].isError, true)
+    assert.strictEqual(card.totalToolCalls, 2, 'output records do not inflate the call count')
+    assert.ok(card.timeline.filter(e => e.type === 'tool').every(e => e.fullResult === undefined && e.durationKnown === false), 'no fabricated output association or timing')
+    assert.strictEqual(card.hasTranscript, true)
+    assert.strictEqual(card.transcriptComplete, true)
+  })
+
   test('one trace per prompt: keys, prompts, times, tokens, models, files and tools', () => {
     writeConversation(sql, root, ID, fullConversation())
     const [t1, t2] = byStart(scanAgy(reader()))

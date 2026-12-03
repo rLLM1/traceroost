@@ -110,6 +110,9 @@ export interface SessionSummaryCard {
   dataSource: 'otel' | 'log'
   initiator?: 'user' | 'agent' | 'api'
   conversationId?: string
+  hasTranscript?: boolean
+  transcriptComplete?: boolean
+  transcriptSource?: { filePath: string; start: number; end: number }
   workspace: string
   projectPath?: string
   userRequest: string
@@ -162,7 +165,12 @@ export interface OneShotStats {
 }
 
 export interface TimelineEntry {
-  type: 'llm' | 'tool' | 'user_input' | 'background'
+  type: 'llm' | 'tool' | 'user_input' | 'background' | 'message'
+  role?: 'user' | 'assistant' | 'tool'
+  callId?: string
+  nested?: boolean
+  durationKnown?: boolean
+  outputTruncated?: boolean
   spanId: string
   label: string
   thinking?: string

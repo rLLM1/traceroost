@@ -136,7 +136,10 @@ suite('Antigravity vocabulary and registry', () => {
   test('transcript lines are named by type; prompts and planner steps are known, tool steps ignored', () => {
     assert.deepStrictEqual(classifyRecord(ANTIGRAVITY_RECORDS, { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'x' }), { cls: 'known', name: 'USER_INPUT' })
     assert.deepStrictEqual(classifyRecord(ANTIGRAVITY_RECORDS, { step_index: 3, type: 'PLANNER_RESPONSE' }), { cls: 'known', name: 'PLANNER_RESPONSE' })
-    for (const t of ['CONVERSATION_HISTORY', 'SYSTEM_MESSAGE', 'CHECKPOINT', 'ERROR_MESSAGE', 'RUN_COMMAND', 'VIEW_FILE', 'CODE_ACTION', 'GREP_SEARCH', 'LIST_DIRECTORY']) {
+    for (const t of ['GENERIC', 'ERROR_MESSAGE']) {
+      assert.strictEqual(classifyRecord(ANTIGRAVITY_RECORDS, { step_index: 1, type: t }).cls, 'known', t)
+    }
+    for (const t of ['CONVERSATION_HISTORY', 'SYSTEM_MESSAGE', 'CHECKPOINT', 'RUN_COMMAND', 'VIEW_FILE', 'CODE_ACTION', 'GREP_SEARCH', 'LIST_DIRECTORY']) {
       assert.strictEqual(classifyRecord(ANTIGRAVITY_RECORDS, { step_index: 1, type: t }).cls, 'ignored', t)
     }
     assert.deepStrictEqual(classifyRecord(ANTIGRAVITY_RECORDS, { step_index: 1, type: 'BRAND_NEW_STEP' }), { cls: 'unknown', name: 'BRAND_NEW_STEP' })
