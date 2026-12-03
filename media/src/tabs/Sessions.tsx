@@ -1,3 +1,4 @@
+import { Replay, UsageBreakdown } from './Replay'
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import {
   filteredSessions, sessionSummary, sessionTimelines, gitOutcomes, burnRateData, sessionSignals,
@@ -36,7 +37,7 @@ import { scrollBehavior } from '../a11y'
 
 // ── Session detail panel (shown in expanded row) ──────────────────────────────
 
-type Section = 'overview' | 'waterfall' | 'files' | 'flow' | 'tools'
+type Section = 'replay' | 'usage' | 'overview' | 'waterfall' | 'files' | 'flow' | 'tools'
 
 // Each letter is the first letter of its own label (Merged/Committed/Uncommitted), not the
 // internal FileOutcome key — 'abandoned' displays as "Uncommitted" so it gets 'U', not 'A'.
@@ -341,7 +342,7 @@ function resolveEvidence(insights: Insight[], timeline: SessionSummaryCard['time
 }
 
 function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
-  const [section, setSection] = useState<Section>('overview')
+  const [section, setSection] = useState<Section>(sess.source === 'codex' || sess.source === 'antigravity' ? 'replay' : 'overview')
   // The signal being inspected in the waterfall (its insight title), and the row to bring into
   // view — `nonce` re-triggers the scroll when the same row is asked for twice.
   const [focusKey, setFocusKey] = useState<string | null>(null)
@@ -351,7 +352,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
   const repo = sess.workspace ? repoInfo.value[sess.workspace] : null
   const timelines = sessionTimelines.value
   const timeline = timelines[sess.sessionId] ?? sess.timeline ?? []
-  const cost = calcSessionCost(sess)
+  const cost = calcSessionCost({ ...sess, timeline })
   const cacheRate = sess.inputTokens > 0 ? Math.round(sess.cacheReadTokens / sess.inputTokens * 100) : 0
   const burnRate = burnRateData.value
   const gitOutcome = gitOutcomes.value[sess.sessionId]
@@ -361,6 +362,15 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
       vscode.postMessage({ type: 'loadSessionDetail', sessionId: sess.sessionId })
     }
   }, [sess.sessionId])
+
+  useEffect(() => {
+    if (!sess.hasTranscript || !vscode) return
+    const refresh = () => vscode?.postMessage({ type: 'loadSessionDetail', sessionId: sess.sessionId })
+    refresh()
+    if (sess.transcriptComplete) return
+    const timer = setInterval(refresh, 4000)
+    return () => clearInterval(timer)
+  }, [sess.sessionId, sess.hasTranscript, sess.transcriptComplete])
 
   useEffect(() => {
     // undefined = not yet requested; null = requested but not applicable (no repo, no files, etc)
@@ -386,7 +396,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
   const summary = buildDisplaySummary([sessForInsights])
   const sessInsights = generateInsights(summary, [sessForInsights]).filter(i => !ignored.has(i.title))
 
-  const visible = timeline.flatMap((entry, i) => entry.type !== 'background' ? [{ entry, i }] : [])
+  const visible = timeline.flatMap((entry, i) => entry.type !== 'background' && entry.type !== 'message' && !entry.nested ? [{ entry, i }] : [])
   const visibleEntries = visible.map(v => v.entry)
   const stepNoByIndex = new Map(visible.map((v, n) => [v.i, n + 1]))
   const stepNumber = (i: number) => stepNoByIndex.get(i)
@@ -455,7 +465,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
   if (sessionDur <= 0) sessionDur = 1
 
   const tabIdBase = `trace-${sess.sessionId}`
-  const sections: Section[] = ['overview', 'waterfall', 'flow', 'tools', 'files']
+  const sections: Section[] = ['replay', 'usage', 'overview', 'waterfall', 'flow', 'tools', 'files']
   // Arrow keys move between the sub-tabs (WAI-ARIA tabs pattern, automatic activation).
   function onTabKey(e: KeyboardEvent) {
     const i = sections.indexOf(section)
@@ -518,6 +528,8 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
         )}
       </div>
       <div role="tablist" aria-label="Trace detail" style="display:flex;align-items:center;gap:0;padding:0 8px;border-bottom:1px solid var(--border);background:var(--vscode-editorWidget-background,var(--bg));overflow-x:auto">
+        {navBtn('replay', 'Replay')}
+        {navBtn('usage', 'Tokens & cost')}
         {navBtn('overview', 'Overview')}
         {navBtn('waterfall', `Waterfall${visibleEntries.length > 0 ? ' (' + visibleEntries.length + ')' : ''}`)}
         {navBtn('flow', `Flow${sess.totalLlmCalls > 0 ? ' (' + sess.totalLlmCalls + ')' : ''}`)}
@@ -527,9 +539,11 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
 
       <div style="padding:12px 14px" role="tabpanel" id={`${tabIdBase}-panel`} aria-labelledby={`${tabIdBase}-tab-${section}`}>
 
+        {section === 'replay' && <Replay sess={sess} timeline={timeline} />}
+        {section === 'usage' && <UsageBreakdown sess={sess} timeline={timeline} />}
         {section === 'overview' && (
           <div>
-            {sess.dataSource === 'log' && (() => {
+            {sess.dataSource === 'log' && !sess.hasTranscript && (() => {
               const isCopilot = sess.source === 'copilot'
               const isOpenCode = sess.source === 'opencode'
               const isCursor = sess.source === 'cursor'
@@ -590,12 +604,12 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
             }
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px;margin-bottom:10px">
               {[
-                { k: 'Turns',      v: String(sess.totalLlmCalls) },
+                { k: 'Model calls',      v: String(sess.totalLlmCalls) },
                 { k: 'Language',   v: sessionLanguageText(sess) },
                 ...(sess.filesChangedCount !== undefined ? [{ k: 'Files changed', v: String(sess.filesChangedCount) }] : []),
                 ...(sess.linesAdded !== undefined && sess.linesRemoved !== undefined ? [{ k: 'Lines +/−', v: `+${formatCompact(sess.linesAdded)} / −${formatCompact(sess.linesRemoved)}` }] : []),
                 ...((sess.models?.length ?? 0) > 1 ? [{ k: 'Models', v: sess.models!.join(', ') }] : []),
-                { k: 'Tool calls', v: String(sess.totalToolCalls) },
+                { k: sess.hasTranscript ? 'Model tool calls' : 'Tool calls', v: String(sess.totalToolCalls) },
                 { k: 'Input tokens', v: formatCompact(sess.inputTokens) },
                 { k: 'Output tokens', v: formatCompact(sess.outputTokens) },
                 { k: 'Cache hit',  v: cacheRate + '%' },
@@ -1326,7 +1340,7 @@ export function Sessions() {
             <th scope="col" aria-sort={sortKey === 'signals' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={thSort + ';text-align:left;color:var(--fg);padding-left:0'}>
               <button class="sort-button" onClick={() => onSortClick('signals')} title={`<b>Signals</b>\nBehavioral signals detected during the trace: context flooding, retry loops, runaway cost, and similar patterns Advisor also flags. Based on general heuristics and may include false positives. Review before acting on them.`} data-tip-html>Signals{sortArrow('signals')}</button>
             </th>
-            {sortHeader('turns', 'Turns')}
+            {sortHeader('turns', 'Model calls')}
             {sortHeader('duration_ms', 'Duration')}
             {sortHeader('total_tokens', 'Tokens', 'left', '<b>Tokens</b>\nAccumulated input and output tokens across all turns')}
             {sortHeader('cost', 'Est Cost')}

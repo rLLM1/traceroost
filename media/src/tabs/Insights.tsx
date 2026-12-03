@@ -132,9 +132,8 @@ export function generateInsights(
           detail: 'The tokens sent to the model grew from ' + first.toLocaleString() + ' to ' + last.toLocaleString()
             + ' (+' + growth.toLocaleString() + ') across ' + plural(llmEntries.length, 'model call')
             + (reqSnippet ? ' for "' + reqSnippet + '"' : '') + '.',
-          action: 'The first call used ' + first.toLocaleString() + ' tokens. Audit your instruction files '
-            + '(CLAUDE.md, .agent.md, system prompt). Remove verbose examples and anything the agent '
-            + 'can discover via tools. Target <5,000 tokens for combined static instructions.',
+          action: 'The first call used ' + first.toLocaleString() + ' tokens. Review whether earlier conversation context is still useful. '
+            + 'Input totals do not distinguish conversation history from static instructions.',
           trigger: 'The tokens sent to the model per call grew from ' + first.toLocaleString() + ' to ' + last.toLocaleString()
             + ' (+' + growth.toLocaleString() + ', or ' + growthPct.toFixed(0) + '%) across ' + plural(llmEntries.length, 'model call') + '.'
             + ' Each call sends the whole conversation so far, so this growth is sent again with every later call.'
@@ -196,23 +195,19 @@ export function generateInsights(
       })
     }
 
-    // Oversized starting context
+    // Input totals alone do not establish instruction-file overhead. A continued conversation
+    // includes earlier messages and tool outputs, often almost entirely cached.
     const firstLlm = llmEntries[0]
     if (firstLlm && (firstLlm.inputTokens ?? 0) > 15000) {
+      const cached = firstLlm.cacheReadTokens ?? 0
       insights.push({
-        severity: 'warning', category: 'efficiency', sessionIdx: idx,
+        severity: 'info', category: 'efficiency', sessionIdx: idx,
         helpId: 'help-large-context',
-        trigger: 'The first model call already sent ' + (firstLlm.inputTokens ?? 0).toLocaleString()
-          + ' tokens to the model, before any tool result was added.'
-          + ' That starting context is sent again with every later call.'
-          + ' Flagged above 15,000 tokens.',
-        ...capSteps([evidenceStep(timeline, llmIdx[0], (firstLlm.inputTokens ?? 0).toLocaleString() + ' tokens sent on the first call')]),
-        title: '[Trace ' + globalNum + '] Starts with ' + (firstLlm.inputTokens ?? 0).toLocaleString() + ' tokens of context',
-        detail: 'The very first model call already sent ' + (firstLlm.inputTokens ?? 0).toLocaleString()
-          + ' tokens, before any tool results were added.',
-        action: 'Audit your instruction files: ' + (firstLlm.inputTokens ?? 0).toLocaleString()
-          + ' tokens before the first tool call is the baseline overhead. Remove verbose examples '
-          + 'and information the agent can discover via tools. Target <5,000 tokens for combined instructions.',
+        trigger: 'The first recorded call in this trace had ' + (firstLlm.inputTokens ?? 0).toLocaleString() + ' input tokens, including ' + cached.toLocaleString() + ' cached tokens. It may continue an existing conversation.',
+        ...capSteps([evidenceStep(timeline, llmIdx[0], 'Recorded input context, not a measurement of instruction files')]),
+        title: '[Trace ' + globalNum + '] Context carried into this turn',
+        detail: 'Input includes conversation history, instructions, tool definitions and prior results. This trace does not measure each component separately.',
+        action: 'Check Tokens & cost for uncached input, cache reuse and per-call cost. Consider a new conversation only if earlier context is no longer useful. Do not infer instruction-file size from this total.',
       })
     }
 

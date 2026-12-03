@@ -413,6 +413,7 @@ export function formatToolLabel(entry: { label?: string; toolInput?: string }): 
   // Parse toolInput (JSON or raw string) to build a meaningful label.
   if (!args.trim() && entry.toolInput) {
     const raw = entry.toolInput.trimStart()
+    if (toolName === 'exec') return 'Code execution ' + (raw.length > 60 ? raw.slice(0, 57) + '…' : raw)
     if (raw.startsWith('{')) {
       try {
         const parsed = JSON.parse(raw) as Record<string, unknown>

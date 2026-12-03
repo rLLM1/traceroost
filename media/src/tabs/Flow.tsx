@@ -72,6 +72,17 @@ function createInferredTurnEntry(sess: SessionSummaryCard, tools: TimelineEntry[
 }
 
 function buildTurnGroups(sess: SessionSummaryCard, timeline: TimelineEntry[]): TurnGroup[] {
+  // Codex completion events are not model-call starts. Present measured calls without
+  // manufacturing an extra model turn for tool events that precede the completion record.
+  if (sess.source === 'codex') {
+    const groups = timeline.filter(e => e.type === 'llm').map(entry => ({ entry, tools: [] as TimelineEntry[] }))
+    for (const tool of timeline.filter(e => e.type === 'tool' && !e.nested)) {
+      const previous = groups.filter(g => g.entry.timestamp <= tool.timestamp).at(-1)
+      const group = previous ?? groups[0]
+      if (group) group.tools.push(tool)
+    }
+    if (groups.length) return groups
+  }
   const turns: TurnGroup[] = []
   let pendingTools: TimelineEntry[] = []
 

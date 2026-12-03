@@ -1,0 +1,35 @@
+import { test, expect } from '@playwright/test'
+import { sessions } from './fixtures'
+
+for (const source of ['codex', 'antigravity']) {
+  test(`${source}: replay exposes recorded content and explains usage`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    const timestamp = new Date().toISOString()
+    const base = { durationMs: 0, durationKnown: false, isError: false, timestamp }
+    const timeline = [
+      { ...base, type: 'message', spanId: 'prompt', role: 'user', label: 'You', responseText: 'Inspect the sample file' },
+      { ...base, type: 'tool', spanId: 'call', label: 'read_file', toolInput: '{"path":"sample.txt"}', fullResult: 'UNIQUE_RESULT_TEXT' },
+      { ...base, type: 'message', spanId: 'answer', role: 'assistant', label: 'Answer', responseText: 'The sample is healthy.' },
+      { ...base, type: 'llm', spanId: 'usage', label: 'gpt-5', model: 'gpt-5', inputTokens: 1000, cacheReadTokens: 900, outputTokens: 20 },
+    ]
+    const session = { ...sessions[0], source, model: 'gpt-5', hasTranscript: true, transcriptComplete: true, userRequest: 'Inspect the sample file',
+      inputTokens: 1000, cacheReadTokens: 900, outputTokens: 20, totalLlmCalls: 1, totalToolCalls: 1, timeline: [] }
+    await page.goto('/')
+    await page.locator('#sessions-content').waitFor()
+    await page.evaluate(session => window.postMessage({ type: 'update', sessionSummary: { sessions: [session] } }, '*'), session)
+    await page.locator('button.trace-expand').first().click()
+    await page.evaluate(({ id, timeline }) => window.postMessage({ type: 'sessionDetail', sessionId: id, timeline }, '*'), { id: session.sessionId, timeline })
+    await expect(page.getByText('The sample is healthy.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Expand tools', exact: true }).click()
+    await expect(page.getByText('UNIQUE_RESULT_TEXT', { exact: true })).toBeVisible()
+    await page.getByRole('textbox', { name: 'Search replay' }).fill('UNIQUE_RESULT_TEXT')
+    await expect(page.getByText('The sample is healthy.', { exact: true })).toHaveCount(0)
+    await page.getByRole('textbox', { name: 'Search replay' }).clear()
+    await page.getByRole('tab', { name: 'Tokens & cost', exact: true }).click()
+    await expect(page.getByText('100', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText(/not your subscription charge or an invoice/)).toBeVisible()
+    await expect(page.getByText(/not a count of unique text or instruction-file size/)).toBeVisible()
+    expect(errors).toEqual([])
+  })
+}

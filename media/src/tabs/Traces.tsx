@@ -161,7 +161,7 @@ function StepDetail({ step, idx, sessIdx, sessionModel, mark }: { step: Step; id
         {(entry.ttft ?? 0) > 0 && (
           <div class="sw-detail-section"><div class="sw-detail-heading">Time to First Token</div><div class="sw-detail-value">{formatMs(entry.ttft!)}</div></div>
         )}
-        <div class="sw-detail-section"><div class="sw-detail-heading">Duration</div><div class="sw-detail-value">{formatMs(step.durationMs)}</div></div>
+        <div class="sw-detail-section"><div class="sw-detail-heading">Duration</div><div class="sw-detail-value">{entry.durationKnown === false ? 'Not measured' : formatMs(step.durationMs)}</div></div>
         {entry.action && <div class="sw-detail-section"><div class="sw-detail-heading">Stop reason</div><div class="sw-detail-value">{entry.action}</div></div>}
         {entry.timestamp && <div class="sw-detail-section"><div class="sw-detail-heading">Timestamp</div><div class="sw-detail-value sw-detail-muted">{entry.timestamp}</div></div>}
       </>
@@ -188,7 +188,7 @@ function StepDetail({ step, idx, sessIdx, sessionModel, mark }: { step: Step; id
             <div class="sw-detail-value"><code style="white-space:pre-wrap;word-break:break-all">{inputText}</code></div>
           </div>
         )}
-        <div class="sw-detail-section"><div class="sw-detail-heading">Duration</div><div class="sw-detail-value">{formatMs(step.durationMs)}</div></div>
+        <div class="sw-detail-section"><div class="sw-detail-heading">Duration</div><div class="sw-detail-value">{entry.durationKnown === false ? 'Not measured' : formatMs(step.durationMs)}</div></div>
         {entry.decision && (
           <div class="sw-detail-section">
             <div class="sw-detail-heading">Decision</div>
@@ -206,7 +206,7 @@ function StepDetail({ step, idx, sessIdx, sessionModel, mark }: { step: Step; id
     <>
       <StepSignals mark={mark} />
       <div class="sw-detail-section"><div class="sw-detail-heading">Background Task</div><div class="sw-detail-value">{entry.label || ''}</div></div>
-      <div class="sw-detail-section"><div class="sw-detail-heading">Duration</div><div class="sw-detail-value">{formatMs(step.durationMs)}</div></div>
+      <div class="sw-detail-section"><div class="sw-detail-heading">Duration</div><div class="sw-detail-value">{entry.durationKnown === false ? 'Not measured' : formatMs(step.durationMs)}</div></div>
     </>
   )
 }
@@ -360,7 +360,7 @@ export function StepRow({ step, idx, sessIdx, sessionDur, sessionModel, tlIndex,
           </div>
         </div>
         <div class="wf-info">
-          {formatMs(step.durationMs)}
+          {entry.durationKnown === false ? 'Not measured' : formatMs(step.durationMs)}
           {isPricedCallEntry(entry) && (
             <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">
               <div style="white-space:nowrap">↑{formatCompact(entry.inputTokens ?? 0)} ↓{formatCompact(entry.outputTokens ?? 0)}</div>

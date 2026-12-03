@@ -4,6 +4,14 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Readable replay and token-cost breakdown.** Trace details show recorded prompts, tool inputs/results, and answers with search and download. Usage separates uncached input, cached input, and output, and labels standard API price estimates separately from subscription bills.
+
+### Changed
+
+- **Context advice describes the evidence.** A large first recorded call no longer implies oversized instruction files; completion-only telemetry no longer displays fabricated sub-millisecond latency or extra Codex model turns.
+
 ### Fixed
 
 - **Codex replay keeps prompts, answers, and tool results across transcript formats.** Per-response usage is counted once, newer live totals survive a lagging transcript, wrapper events do not inflate tool counts, and completion-only events no longer imply measured latency.
